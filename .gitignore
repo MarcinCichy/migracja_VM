@@ -1,0 +1,7 @@
+# Local/private backups
+_local_backup_*/
+*.local.sh
+*.private.sh
+bckp_z-Proxmox
+.idea
+.venv
