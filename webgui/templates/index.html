@@ -100,6 +100,7 @@
         <h2>Live log</h2>
         <button id="stop-btn" disabled>Stop active run</button>
       </div>
+      <div id="run-meta" class="muted">No run selected.</div>
       <pre id="log">Select a run to stream logs...</pre>
     </section>
   </main>
@@ -137,7 +138,20 @@ async function selectRun(runId) {
   document.getElementById('log').textContent = '';
   document.getElementById('stop-btn').disabled = false;
   await refreshRuns();
+  await refreshRunMeta();
   startPolling();
+}
+
+async function refreshRunMeta() {
+  if (!selectedRunId) return;
+  const meta = document.getElementById('run-meta');
+  const res = await fetch(`/api/runs/${selectedRunId}`);
+  if (!res.ok) {
+    meta.textContent = 'Run details unavailable.';
+    return;
+  }
+  const run = await res.json();
+  meta.innerHTML = `Run: <code>${run.run_id}</code> | Status: <code>${run.status}</code> | Log: <code>${run.log_file}</code>`;
 }
 
 function startPolling() {
@@ -163,6 +177,7 @@ async function pollLog() {
     clearInterval(pollTimer);
     pollTimer = null;
     document.getElementById('stop-btn').disabled = true;
+    refreshRunMeta();
     refreshRuns();
   }
 }

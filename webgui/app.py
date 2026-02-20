@@ -121,7 +121,8 @@ def _build_ssh_command(proxmox_host: str, proxmox_user: str, proxmox_port: int, 
     ]
     if ssh_key:
         cmd += ["-i", ssh_key]
-    cmd += [f"{proxmox_user}@{proxmox_host}", "bash", "-lc", remote_command]
+    remote_exec = f"bash -lc {shlex.quote(remote_command)}"
+    cmd += [f"{proxmox_user}@{proxmox_host}", remote_exec]
     return cmd
 
 
