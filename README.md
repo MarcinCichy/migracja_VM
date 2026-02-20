@@ -40,9 +40,6 @@ W formularzu ustaw m.in.:
 - `SSH key path` (np. `C:\Users\USERNAME\.ssh\id_ed25519`)
 - `DRY_RUN=1` dla pierwszego testu
 
-### Bezpieczenstwo
-- Nie commituj danych wrazliwych: hasel, kluczy prywatnych, realnych IP/hostname.
-- Do publikacji uzywaj wersji zanonimizowanej plikow.
 
 ---
 
@@ -84,7 +81,5 @@ In the form, set at least:
 - `SSH key path` (for example `C:\Users\USERNAME\.ssh\id_ed25519`)
 - `DRY_RUN=1` for the first validation run
 
-### Security
-- Do not commit secrets: passwords, private keys, real IPs/hostnames.
-- Publish only sanitized file versions.
+
 
