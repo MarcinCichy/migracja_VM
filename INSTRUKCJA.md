@@ -10,6 +10,7 @@ Najważniejsze cechy w 2.1:
 - migracja dysków przez `vmkfstools` (accelerated copy),
 - mapowanie modelu kart sieciowych VMware -> Proxmox,
 - kopiowanie USB passthrough (w tym wykrywanie Digi AnywhereUSB),
+- bezpieczny pierwszy boot Windows przez `sata0` (`AUTO_SAFE_BOOT_WINDOWS=1`),
 - tryb testowy `DRY_RUN=1` (bez zmian na infrastrukturze, tylko plan i komendy).
 
 ================================================================================
@@ -85,7 +86,7 @@ Przykład testu bez zmian (dry run):
     export ACCELERATED_COPY=1
     export FAST_ESXI_HOST="X.X.X.X"
     export ESXI_SSH_USER="root"
-    export ESXI_SSH_KEY="/path/to/esxi_key"
+    export ESXI_SSH_KEY="/root/.ssh/id_esxi_rsa"
     export SRC_DS_OVERRIDE="VMW_DATASTORE_MAIN"
     export DST_DS_OVERRIDE="PVE_STORAGE_MAIN"
     export STAGE_BASE_LOCAL="/mnt/pve/PVE_STORAGE_MAIN/_staging"
@@ -144,3 +145,4 @@ C. (Opcjonalnie) usuń snapshot w vCenter:
   sterowniki (vioscsi, NetKVM, qemu-guest-agent), potem wróć do SCSI.
 
 ================================================================================
+

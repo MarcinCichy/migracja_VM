@@ -31,6 +31,7 @@ DRY_RUN="${DRY_RUN:-0}"
 # Automatyzacja
 AUTO_FIX_INITRAMFS="${AUTO_FIX_INITRAMFS:-1}" # 1 = włącz
 AUTO_FIX_NET_NAMES="${AUTO_FIX_NET_NAMES:-1}" # 1 = włącz
+AUTO_SAFE_BOOT_WINDOWS="${AUTO_SAFE_BOOT_WINDOWS:-1}" # 1 = pierwszy boot Windows z SATA0
 
 # Pozostałe
 EXPORT_MODE="${EXPORT_MODE:-datastore}"
@@ -143,6 +144,16 @@ map_nic_model() {
     "")            [[ "$GUEST_OS" == "windows" ]] && echo "e1000e" || echo "virtio" ;;
     *)             [[ "$GUEST_OS" == "windows" ]] && echo "e1000e" || echo "virtio" ;;
   esac
+}
+
+should_boot_via_sata0() {
+  if [[ "$GUEST_OS" == "linux" && "$AUTO_FIX_INITRAMFS" == "1" ]]; then
+    return 0
+  fi
+  if [[ "$GUEST_OS" == "windows" && "$AUTO_SAFE_BOOT_WINDOWS" == "1" ]]; then
+    return 0
+  fi
+  return 1
 }
 
 apply_usb_passthrough() {
@@ -327,41 +338,65 @@ accelerated_copy() {
         local disk_total_bytes=$((sizeKB * 1024))
 
         # Uwaga: bez 'stdbuf' – ESXi zwykle go nie ma
-        { $esxi_ssh "vmkfstools -i '$src_path' '$dst_vmdk' -d 2gbsparse"; } 2>&1 \
-        | LC_NUMERIC=C awk -v total_bytes="$disk_total_bytes" '
-            BEGIN {
-                last_time = systime();
-                last_percent = -1;
-                printf("    -> Postęp:   0 %% | Prędkość:   0.00 MB/s"); fflush();
-            }
-            {
-                if (match($0, /Clone: [0-9]+%/)) {
-                    # "Clone: " ma 7 znaków; RLENGTH obejmuje też "%"
-                    p = substr($0, RSTART + 7, RLENGTH - 8) + 0;
-                    if (p > last_percent) {
-                        now = systime();
-                        dt  = now - last_time;
-                        dp  = (last_percent < 0) ? 0 : (p - last_percent);
-                        bytes_diff = (total_bytes * dp) / 100;
-                        if (dt > 0 && dp > 0) {
-                            speed_mbps = bytes_diff / dt / (1024*1024);
-                            printf("\r    -> Postęp: %3d %% | Prędkość: %6.2f MB/s", p, speed_mbps);
-                        } else {
-                            printf("\r    -> Postęp: %3d %% | Prędkość:   --.- MB/s", p);
-                        }
-                        fflush();
-                        last_time = now;
-                        last_percent = p;
-                    }
-                }
-                if ($0 ~ /Clone: 100% done/) {
-                    printf("\r    -> Postęp: 100 %% | Klonowanie zakończone.                 \n"); fflush();
-                }
-            }
-        '
-        if [ ${PIPESTATUS[0]} -ne 0 ]; then
+        local last_percent=0
+        local last_transferred=""
+        local spinner='|/-\'
+        local spin_idx=0
+        local cmd_rc=1
+        local last_probe_ts=0
+
+        exec 3< <( { $esxi_ssh "vmkfstools -i '$src_path' '$dst_vmdk' -d 2gbsparse"; printf "__RC:%s\n" "$?"; } 2>&1 )
+        while true; do
+            local line=""
+            if IFS= read -r -t 1 line <&3; then
+                line="${line//$'\r'/}"
+                if [[ "$line" =~ __RC:([0-9]+)$ ]]; then
+                    cmd_rc="${BASH_REMATCH[1]}"
+                    break
+                fi
+                if [[ "$line" =~ ^transferred[[:space:]]+ ]]; then
+                    if [[ "$line" != "$last_transferred" ]]; then
+                        printf "\r    -> %s" "$line"
+                        last_transferred="$line"
+                    fi
+                    continue
+                fi
+                if [[ "$line" =~ ([0-9]{1,3})% ]]; then
+                    local p="${BASH_REMATCH[1]}"
+                    (( p > 100 )) && p=100
+                    if (( p > last_percent )); then
+                        last_percent="$p"
+                    fi
+                    printf "\r    -> Postęp: %3d %% | źródło: vmkfstools          " "$last_percent"
+                    continue
+                fi
+            else
+                local now_ts
+                now_ts="$(date +%s)"
+                if (( now_ts - last_probe_ts >= 5 )); then
+                    local approx_bytes approx_percent
+                    approx_bytes="$($esxi_ssh "sh -lc 'du -k \"$dst_dir\"/disk-${i}*.vmdk 2>/dev/null | awk '\''{s+=\$1} END{print (s+0)*1024}'\'''" 2>/dev/null | tr -dc '0-9' || true)"
+                    if [[ -n "$approx_bytes" && "$approx_bytes" =~ ^[0-9]+$ && "$disk_total_bytes" -gt 0 ]]; then
+                        approx_percent=$(( approx_bytes * 100 / disk_total_bytes ))
+                        (( approx_percent > 99 )) && approx_percent=99
+                        if (( approx_percent > last_percent )); then
+                            last_percent="$approx_percent"
+                            printf "\r    -> Postęp: %3d %% | źródło: rozmiar plików      " "$last_percent"
+                        fi
+                    fi
+                    last_probe_ts="$now_ts"
+                fi
+                local spin_char="${spinner:spin_idx:1}"
+                spin_idx=$(( (spin_idx + 1) % 4 ))
+                printf "\r    -> Postęp: %3d %% | kopiuję... [%s]             " "$last_percent" "$spin_char"
+            fi
+        done
+        exec 3<&-
+        if [[ "$cmd_rc" -ne 0 ]]; then
+            printf "\n"
             fail_crit "vmkfstools -i nie powiodło się dla: $src_path"
         fi
+        printf "\r    -> Postęp: 100 %% | Klonowanie zakończone.                 \n"
 
     done
     ok "Klonowanie na ESXi zakończone. Pliki są na NAS i widoczne w $PVE_STAGE_DIR"
@@ -438,7 +473,7 @@ for i in "${!DISKS_SORTED[@]}"; do
   say "Import [$i]: $(basename "$vmdk_path") → $PVE_STORAGE"
   if is_dry_run; then
     say "[DRY_RUN] qm importdisk $VMID '$vmdk_path' '$PVE_STORAGE' --format raw"
-    if [[ "$AUTO_FIX_INITRAMFS" == "1" && "$GUEST_OS" == "linux" && "$i" -eq 0 ]]; then
+    if should_boot_via_sata0 && [[ "$i" -eq 0 ]]; then
       say "[DRY_RUN] qm set $VMID --sata0 <imported-volume-$i> ; qm set $VMID --delete unusedX"
     else
       say "[DRY_RUN] qm set $VMID --scsi${i} <imported-volume-$i>$( [[ "$ENABLE_TRIM" == "1" ]] && echo ',discard=on' ) ; qm set $VMID --delete unusedX"
@@ -452,8 +487,12 @@ for i in "${!DISKS_SORTED[@]}"; do
   [[ -z "$NEW_LINE" ]] && fail_crit "Nie wykryłem nowego wolumenu po importdisk"
   UNUSED_KEY="${NEW_LINE%%|*}"; NEW_VOL="${NEW_LINE#*|}"
 
-  if [[ "$AUTO_FIX_INITRAMFS" == "1" && "$GUEST_OS" == "linux" && "$i" -eq 0 ]]; then
-    say "AUTO_FIX_INITRAMFS: Podpinam dysk startowy tymczasowo jako SATA0..."
+  if should_boot_via_sata0 && [[ "$i" -eq 0 ]]; then
+    if [[ "$GUEST_OS" == "windows" ]]; then
+      say "AUTO_SAFE_BOOT_WINDOWS: Podpinam dysk startowy tymczasowo jako SATA0..."
+    else
+      say "AUTO_FIX_INITRAMFS: Podpinam dysk startowy tymczasowo jako SATA0..."
+    fi
     attach_unused_as_sata0 "$UNUSED_KEY" "$NEW_VOL"
   else
     say "Podpinam nowy wolumen jako scsi${i}: $NEW_VOL"
@@ -461,8 +500,12 @@ for i in "${!DISKS_SORTED[@]}"; do
   fi
 done
 
-if [[ "$AUTO_FIX_INITRAMFS" == "1" && "$GUEST_OS" == "linux" ]]; then
-  say "AUTO_FIX_INITRAMFS: Ustawiam tymczasowy boot z SATA0."
+if should_boot_via_sata0; then
+  if [[ "$GUEST_OS" == "windows" ]]; then
+    say "AUTO_SAFE_BOOT_WINDOWS: Ustawiam tymczasowy boot z SATA0."
+  else
+    say "AUTO_FIX_INITRAMFS: Ustawiam tymczasowy boot z SATA0."
+  fi
   run_pve_mut "qm set $VMID --boot order=sata0"
 else
   run_pve_mut "qm set $VMID --boot order=scsi0"
@@ -767,3 +810,4 @@ if [[ "$SNAPSHOT_CLEANUP" == "1" && "$SNAPSHOT_CREATED" == "1" ]]; then
 fi
 
 say "KONIEC."
+

@@ -32,6 +32,7 @@ export STAGE_BASE_LOCAL="/mnt/pve/PVE_STORAGE_MAIN/_staging"
 export PVE_STAGE_BASE="/mnt/pve/PVE_STORAGE_MAIN/_staging"
 export AUTO_FIX_NET_NAMES=1
 export NET_FIX_MODE=agent
+export AUTO_SAFE_BOOT_WINDOWS=1
 export DRY_RUN="$DRY_RUN_FLAG"
 
 # --- Ustawienie hosta ESXi na podstawie trzeciego parametru ---
@@ -49,3 +50,4 @@ export FAST_ESXI_HOST="$ESXI_HOST"
 
 echo "--------------------------"
 echo "Zlecenie migracji zostało wysłane."
+
