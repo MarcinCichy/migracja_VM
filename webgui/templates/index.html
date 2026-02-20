@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Migration Web GUI</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="layout">
+    <section class="panel">
+      <h1>Migration Web GUI</h1>
+      <p class="muted">Run migration on Proxmox remotely over SSH.</p>
+
+      <form id="run-form">
+        <div class="row">
+          <label>Proxmox host
+            <input name="proxmox_host" value="{{ default_pve_host }}" placeholder="10.0.0.10" required>
+          </label>
+          <label>Proxmox user
+            <input name="proxmox_user" value="{{ default_pve_user }}" placeholder="root" required>
+          </label>
+        </div>
+
+        <div class="row">
+          <label>SSH port
+            <input name="proxmox_port" value="{{ default_pve_port }}" placeholder="22" required>
+          </label>
+          <label>SSH key path (optional)
+            <input name="ssh_key" value="{{ default_pve_key }}" placeholder="C:\\Users\\you\\.ssh\\id_ed25519">
+          </label>
+        </div>
+
+        <label>Script version
+          <select name="script_version">
+            <option value="2.1" selected>2.1 (recommended)</option>
+            <option value="2.3">2.3</option>
+          </select>
+        </label>
+
+        <label>Remote script path override (optional)
+          <input name="script_path" placeholder="/root/start_migr_2.1.sh">
+        </label>
+
+        <label>VM path
+          <input name="vm_path" placeholder="/DC/vm/Folder/VM-Name" required>
+        </label>
+
+        <div class="row">
+          <label>VM ID
+            <input name="vm_id" placeholder="105" required>
+          </label>
+          <label>ESXi host
+            <input name="esxi_host" placeholder="192.168.10.70" required>
+          </label>
+        </div>
+
+        <div class="row">
+          <label>Guest OS
+            <select name="guest_os">
+              <option value="linux" selected>linux</option>
+              <option value="windows">windows</option>
+            </select>
+          </label>
+          <label>DRY_RUN
+            <select name="dry_run">
+              <option value="1" selected>1</option>
+              <option value="0">0</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="inline">
+          <input type="checkbox" name="auto_yes" checked>
+          AUTO_YES=1 (non-interactive)
+        </label>
+
+        <button type="submit">Start migration</button>
+      </form>
+
+      <div id="message" class="message"></div>
+
+      <details>
+        <summary>Default remote script paths</summary>
+        <ul>
+          <li>2.1: <code>{{ default_script_21 }}</code></li>
+          <li>2.3: <code>{{ default_script_23 }}</code></li>
+        </ul>
+      </details>
+    </section>
+
+    <section class="panel">
+      <h2>Runs</h2>
+      <div id="runs"></div>
+    </section>
+
+    <section class="panel wide">
+      <div class="toolbar">
+        <h2>Live log</h2>
+        <button id="stop-btn" disabled>Stop active run</button>
+      </div>
+      <pre id="log">Select a run to stream logs...</pre>
+    </section>
+  </main>
+
+<script>
+let selectedRunId = null;
+let offset = 0;
+let pollTimer = null;
+
+async function refreshRuns() {
+  const res = await fetch('/api/runs');
+  const runs = await res.json();
+  const host = document.getElementById('runs');
+  host.innerHTML = '';
+
+  if (!runs.length) {
+    host.textContent = 'No runs yet.';
+    return;
+  }
+
+  for (const run of runs) {
+    const btn = document.createElement('button');
+    btn.className = 'run-item';
+    if (run.run_id === selectedRunId) btn.classList.add('active');
+    const pve = run.proxmox_host ? `@${run.proxmox_host}` : '';
+    btn.textContent = `${run.status.toUpperCase()} | v${run.script_version} | VMID ${run.vm_id} | ${pve}`;
+    btn.onclick = () => selectRun(run.run_id);
+    host.appendChild(btn);
+  }
+}
+
+async function selectRun(runId) {
+  selectedRunId = runId;
+  offset = 0;
+  document.getElementById('log').textContent = '';
+  document.getElementById('stop-btn').disabled = false;
+  await refreshRuns();
+  startPolling();
+}
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollLog, 1200);
+  pollLog();
+}
+
+async function pollLog() {
+  if (!selectedRunId) return;
+  const res = await fetch(`/api/runs/${selectedRunId}/log?offset=${offset}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  offset = data.offset;
+
+  if (data.chunk) {
+    const log = document.getElementById('log');
+    log.textContent += data.chunk;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  if (data.done && pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+    document.getElementById('stop-btn').disabled = true;
+    refreshRuns();
+  }
+}
+
+document.getElementById('run-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = new FormData(e.target);
+  const payload = {
+    proxmox_host: form.get('proxmox_host'),
+    proxmox_user: form.get('proxmox_user'),
+    proxmox_port: form.get('proxmox_port'),
+    ssh_key: form.get('ssh_key'),
+    script_version: form.get('script_version'),
+    script_path: form.get('script_path'),
+    vm_path: form.get('vm_path'),
+    vm_id: form.get('vm_id'),
+    esxi_host: form.get('esxi_host'),
+    guest_os: form.get('guest_os'),
+    dry_run: form.get('dry_run') === '1',
+    auto_yes: form.get('auto_yes') === 'on'
+  };
+
+  const res = await fetch('/api/runs', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+
+  const msg = document.getElementById('message');
+  const data = await res.json();
+  if (!res.ok) {
+    msg.textContent = data.error || 'Cannot start run';
+    msg.className = 'message error';
+    return;
+  }
+
+  msg.textContent = `Run started: ${data.run_id}`;
+  msg.className = 'message ok';
+  await refreshRuns();
+  await selectRun(data.run_id);
+});
+
+document.getElementById('stop-btn').addEventListener('click', async () => {
+  if (!selectedRunId) return;
+  await fetch(`/api/runs/${selectedRunId}/stop`, {method: 'POST'});
+});
+
+refreshRuns();
+</script>
+</body>
+</html>

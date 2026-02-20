@@ -5,3 +5,8 @@ _local_backup_*/
 bckp_z-Proxmox
 .idea
 .venv
+
+# Web GUI runtime
+webgui/data/
+webgui/.venv/
+webgui/__pycache__/

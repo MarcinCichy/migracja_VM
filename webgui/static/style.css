@@ -1,0 +1,167 @@
+:root {
+  --bg: #060b1a;
+  --panel: #0f1a33;
+  --line: #22365e;
+  --ink: #e7efff;
+  --muted: #9bb0d6;
+  --accent: #2ea4ff;
+  --accent-2: #19c6b3;
+  --danger: #ff6b8b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 15% 10%, #12356f 0, transparent 35%),
+    radial-gradient(circle at 85% 20%, #0f4c5f 0, transparent 30%),
+    linear-gradient(160deg, #050914 0%, #08112a 55%, #070e23 100%);
+}
+
+.layout {
+  max-width: 1200px;
+  margin: 20px auto;
+  padding: 0 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  box-shadow: 0 12px 30px rgba(4, 10, 28, 0.5);
+}
+
+.panel.wide {
+  grid-column: 1 / span 2;
+}
+
+h1, h2 {
+  margin: 0 0 10px;
+}
+
+.muted {
+  color: var(--muted);
+  margin-top: 0;
+}
+
+form {
+  display: grid;
+  gap: 10px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+}
+
+label.inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+input, select, button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 14px;
+}
+
+input, select {
+  background: #0a1328;
+  color: var(--ink);
+}
+
+input::placeholder {
+  color: #8fa392;
+}
+
+button {
+  cursor: pointer;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+}
+
+button:hover {
+  filter: brightness(1.1);
+}
+
+.message {
+  margin-top: 10px;
+  min-height: 20px;
+}
+
+.message.ok {
+  color: var(--accent);
+}
+
+.message.error {
+  color: var(--danger);
+}
+
+#runs {
+  display: grid;
+  gap: 8px;
+}
+
+.run-item {
+  text-align: left;
+  background: #0b1530;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.run-item.active {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 2px #fed7aa;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#stop-btn {
+  background: var(--danger);
+}
+
+#log {
+  margin: 0;
+  background: #070f22;
+  color: #d7ebff;
+  border-radius: 8px;
+  padding: 12px;
+  height: 360px;
+  overflow: auto;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .panel.wide {
+    grid-column: 1;
+  }
+  .row {
+    grid-template-columns: 1fr;
+  }
+}
